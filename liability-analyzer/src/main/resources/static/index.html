@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>نظام تحليل الحوادث - الأردن</title>
+    <style>
+        :root { --primary: #2c3e50; --accent: #3498db; --danger: #e74c3c; --success: #27ae60; --bg: #f8f9fa; }
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background-color: var(--bg); margin: 0; padding: 20px; color: #333; }
+        .container { max-width: 800px; margin: 0 auto; background: white; padding: 30px; border-radius: 15px; box-shadow: 0 10px 25px rgba(0,0,0,0.05); }
+        h1 { text-align: center; color: var(--primary); margin-bottom: 10px; }
+        .subtitle { text-align: center; color: #7f8c8d; margin-bottom: 30px; font-size: 0.9em; }
+
+        /* Form Styling */
+        .upload-section { background: #f1f4f6; padding: 20px; border-radius: 10px; border: 2px dashed #dce4ec; margin-bottom: 20px; }
+        .form-group { margin-bottom: 15px; }
+        label { display: block; margin-bottom: 8px; font-weight: bold; color: var(--primary); }
+        input[type="file"] { width: 100%; background: white; padding: 10px; border-radius: 5px; border: 1px solid #ddd; }
+
+        .btn-analyze { width: 100%; padding: 15px; background-color: var(--accent); color: white; border: none; border-radius: 8px; font-size: 18px; font-weight: bold; cursor: pointer; transition: 0.3s; }
+        .btn-analyze:hover { background-color: #2980b9; transform: translateY(-2px); }
+        .btn-analyze:disabled { background-color: #bdc3c7; cursor: not-allowed; transform: none; }
+
+        /* Results Section */
+        #result-area { display: none; margin-top: 30px; animation: fadeIn 0.5s; }
+        .report-header { background: var(--primary); color: white; padding: 15px; border-radius: 10px 10px 0 0; text-align: center; font-weight: bold; }
+        .report-body { border: 1px solid #ddd; border-top: none; padding: 20px; border-radius: 0 0 10px 10px; background: white; }
+
+        .verdict-box { padding: 15px; border-radius: 8px; margin-bottom: 20px; text-align: center; }
+        .verdict-fault { background-color: #fadbd8; border: 1px solid var(--danger); color: #c0392b; }
+        .verdict-reason { font-weight: bold; margin-top: 10px; display: block; }
+
+        .vehicle-card { background: #fff; border-left: 5px solid #ddd; padding: 10px 15px; margin-bottom: 10px; box-shadow: 0 2px 5px rgba(0,0,0,0.05); }
+        .severity-badge { float: left; padding: 3px 8px; border-radius: 4px; font-size: 12px; font-weight: bold; color: white; }
+        .sev-minor { background-color: #f1c40f; }
+        .sev-moderate { background-color: #e67e22; }
+        .sev-severe { background-color: #e74c3c; }
+
+        /* Loading Spinner */
+        .loader { border: 5px solid #f3f3f3; border-top: 5px solid var(--accent); border-radius: 50%; width: 40px; height: 40px; animation: spin 1s linear infinite; margin: 20px auto; display: none; }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h1>🚓 المحقق المروري الذكي</h1>
+    <p class="subtitle">نظام تحليل الحوادث وفق قانون السير الأردني رقم 49</p>
+
+    <form id="accidentForm">
+        <div class="upload-section">
+            <div class="form-group">
+                <label>📍 الموقع (تلقائي):</label>
+                <input type="text" name="userLatitude" value="31.9539" hidden>
+                <input type="text" name="userLongitude" value="35.9106" hidden>
+                <span>عمان، الأردن</span>
+            </div>
+
+            <div class="form-group">
+                <label>📸 ارفع صور الحادث (المشهد، المركبات، الأضرار):</label>
+                <input type="file" id="imagesInput" multiple accept="image/*" required>
+                <small style="color: gray">للتجربة: ارفع أي صورة، سيقوم النظام بمحاكاتها على أنها 5 صور</small>
+            </div>
+        </div>
+
+        <button type="submit" class="btn-analyze">🚀 بدء التحقيق</button>
+    </form>
+
+    <div class="loader" id="loader"></div>
+
+    <div id="result-area">
+        <div class="report-header">📄 تقرير المسؤولية القانونية</div>
+        <div class="report-body">
+
+            <div class="verdict-box verdict-fault">
+                <h3>🚫 الطرف المسؤول (المخطئ)</h3>
+                <h2 id="faultParty">...</h2>
+                <span class="verdict-reason" id="faultReason">...</span>
+                <br>
+                <small>نسبة الثقة: <span id="confidenceLevel"></span></small>
+            </div>
+
+            <h4>📝 وصف الحادث:</h4>
+            <p id="accidentDesc" style="line-height: 1.6;">...</p>
+
+            <hr>
+
+            <h4>🚗 المركبات والأضرار:</h4>
+            <div id="vehiclesList"></div>
+
+        </div>
+    </div>
+</div>
+
+<script>
+    document.getElementById('accidentForm').addEventListener('submit', async function(e) {
+        e.preventDefault();
+
+        const loader = document.getElementById('loader');
+        const resultArea = document.getElementById('result-area');
+        const btn = document.querySelector('.btn-analyze');
+        const files = document.getElementById('imagesInput').files;
+
+        if (files.length === 0) { alert("يرجى اختيار صورة واحدة على الأقل"); return; }
+
+        // تجهيز البيانات
+        const formData = new FormData();
+        formData.append("userLatitude", "31.95");
+        formData.append("userLongitude", "35.91");
+
+        // "Hack" للتجربة السريعة: نأخذ أول صورة ونكررها 5 مرات لأن الـ Backend يطلب 5 صور
+        // في التطبيق الحقيقي سترفع 5 صور مختلفة
+        const img = files[0];
+        formData.append("sceneImage", img);
+        formData.append("carAPlateImage", img);
+        formData.append("carADamageImage", img);
+        formData.append("carBPlateImage", img);
+        formData.append("carBDamageImage", img);
+
+        // واجهة المستخدم
+        loader.style.display = 'block';
+        resultArea.style.display = 'none';
+        btn.disabled = true;
+        btn.innerText = "جاري استشارة الذكاء الاصطناعي...";
+
+        try {
+            const response = await fetch('/api/v1/accidents', {
+                method: 'POST',
+                body: formData
+            });
+
+            if (!response.ok) throw new Error("حدث خطأ في الخادم");
+
+            const data = await response.json(); // تحويل JSON القادم من Gemini
+            displayResult(data);
+
+        } catch (error) {
+            alert("فشل التحليل: " + error.message);
+        } finally {
+            loader.style.display = 'none';
+            btn.disabled = false;
+            btn.innerText = "🚀 بدء التحقيق";
+        }
+    });
+
+    function displayResult(data) {
+        document.getElementById('result-area').style.display = 'block';
+
+        // تعبئة البيانات
+        document.getElementById('faultParty').innerText = data.liability_assessment.at_fault_party;
+        document.getElementById('faultReason').innerText = data.liability_assessment.reasoning;
+        document.getElementById('confidenceLevel').innerText = data.liability_assessment.confidence;
+        document.getElementById('accidentDesc').innerText = data.accident_description;
+
+        // تعبئة قائمة المركبات
+        const vList = document.getElementById('vehiclesList');
+        vList.innerHTML = "";
+
+        data.vehicles.forEach(v => {
+            let colorClass = 'sev-minor';
+            if(v.damage_severity.toLowerCase().includes('moderate')) colorClass = 'sev-moderate';
+            if(v.damage_severity.toLowerCase().includes('severe')) colorClass = 'sev-severe';
+
+            vList.innerHTML += `
+                <div class="vehicle-card">
+                    <span class="severity-badge ${colorClass}">${v.damage_severity}</span>
+                    <strong>${v.vehicle_id}</strong><br>
+                    <span style="font-size: 0.9em; color: #555;">${v.damage_description}</span>
+                </div>
+            `;
+        });
+    }
+</script>
+
+</body>
+</html>
